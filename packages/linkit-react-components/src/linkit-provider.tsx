@@ -43,7 +43,6 @@ type LinkitUserInfoCopy = {
   profileUnavailable: string;
   directMessage: string;
   openingDirectMessage: string;
-  cannotMessageYourself: string;
   signInToMessage: string;
   popupBlocked: string;
   privateNote: string;
@@ -738,8 +737,6 @@ export function LinkitProvider({
       if (!conversationWindow) throw new Error(userInfoCopy.popupBlocked);
       conversationWindow.opener = null;
       try {
-        const me = await request<LinkitMe>("/api/me");
-        if (me.id === userId) throw new Error(userInfoCopy.cannotMessageYourself);
         const conversation = await request<LinkitConversation>(
           `/api/conversations/direct/${encodeURIComponent(userId)}`,
           { method: "POST" },
@@ -1029,7 +1026,6 @@ function userInfoLabels(value: string): LinkitUserInfoCopy {
       profileUnavailable: "该用户的 Linkit 资料不可用。",
       directMessage: "私信",
       openingDirectMessage: "正在打开私信…",
-      cannotMessageYourself: "不能向自己发送私信。",
       signInToMessage: "登录后才能发送私信。",
       popupBlocked: "浏览器阻止了 Linkit 私聊窗口。",
       privateNote: "私有备注",
@@ -1046,7 +1042,6 @@ function userInfoLabels(value: string): LinkitUserInfoCopy {
     profileUnavailable: "This user's Linkit profile is unavailable.",
     directMessage: "Message",
     openingDirectMessage: "Opening direct message…",
-    cannotMessageYourself: "You can't send a direct message to yourself.",
     signInToMessage: "Sign in to send a direct message.",
     popupBlocked: "Your browser blocked the Linkit conversation window.",
     privateNote: "Private note",

@@ -54,8 +54,8 @@ const USER_NOTE_BATCH_SIZE: usize = 100;
 // One public identity per user ID. A Bot only has a profile once it creates one, so its
 // owner-managed Bot avatar is the fallback under the Bot's own profile avatar.
 const PUBLIC_IDENTITY_SELECT: &str = "SELECT u.id AS user_id,COALESCE(p.username,b.name) AS username,COALESCE(p.intro,'') AS intro,COALESCE(CASE WHEN EXISTS(SELECT 1 FROM attachments a WHERE a.id=p.avatar_attachment_id AND a.owner_user_id=p.user_id AND a.media_type LIKE 'image/%') THEN p.avatar_attachment_id END,CASE WHEN EXISTS(SELECT 1 FROM attachments a WHERE a.id=b.avatar_attachment_id AND a.media_type LIKE 'image/%') THEN b.avatar_attachment_id END) AS avatar_attachment_id,COALESCE(p.updated_at,b.updated_at) AS updated_at FROM users u LEFT JOIN profiles p ON p.user_id=u.id LEFT JOIN bots b ON b.id=u.id WHERE (p.user_id IS NOT NULL OR b.id IS NOT NULL)";
-const LIST_CONVERSATIONS_QUERY: &str = "SELECT c.id,c.kind,c.title,c.created_by,c.created_at,CASE WHEN c.kind='group' THEN c.avatar_attachment_id END avatar_attachment_id,CASE WHEN c.kind='direct' THEN (SELECT cm_peer.user_id FROM conversation_members cm_peer WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1) END counterpart_user_id,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.username FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1),(SELECT b.name FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1)) END counterpart_name,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.avatar_attachment_id FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1),(SELECT b.avatar_attachment_id FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1)) END counterpart_avatar_attachment_id,(SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_body,(SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_at,(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_message_id,(SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND created_at>cm.last_read_at AND sender_id<>?) unread_count FROM conversations c JOIN conversation_members cm ON cm.conversation_id=c.id WHERE cm.user_id=? ORDER BY COALESCE(latest_at,c.created_at) DESC";
-const CONVERSATION_QUERY: &str = "SELECT c.id,c.kind,c.title,c.created_by,c.created_at,CASE WHEN c.kind='group' THEN c.avatar_attachment_id END avatar_attachment_id,CASE WHEN c.kind='direct' THEN (SELECT cm_peer.user_id FROM conversation_members cm_peer WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1) END counterpart_user_id,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.username FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1),(SELECT b.name FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1)) END counterpart_name,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.avatar_attachment_id FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1),(SELECT b.avatar_attachment_id FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND cm_peer.user_id<>? LIMIT 1)) END counterpart_avatar_attachment_id,(SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_body,(SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_at,(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_message_id,(SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND created_at>cm.last_read_at AND sender_id<>?) unread_count FROM conversations c JOIN conversation_members cm ON cm.conversation_id=c.id WHERE c.id=? AND cm.user_id=?";
+const LIST_CONVERSATIONS_QUERY: &str = "SELECT c.id,c.kind,c.title,c.created_by,c.created_at,CASE WHEN c.kind='group' THEN c.avatar_attachment_id END avatar_attachment_id,CASE WHEN c.kind='direct' THEN (SELECT cm_peer.user_id FROM conversation_members cm_peer WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1) END counterpart_user_id,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.username FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1),(SELECT b.name FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1)) END counterpart_name,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.avatar_attachment_id FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1),(SELECT b.avatar_attachment_id FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1)) END counterpart_avatar_attachment_id,(SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_body,(SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_at,(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_message_id,(SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND created_at>cm.last_read_at AND sender_id<>?) unread_count FROM conversations c JOIN conversation_members cm ON cm.conversation_id=c.id WHERE cm.user_id=? ORDER BY COALESCE(latest_at,c.created_at) DESC";
+const CONVERSATION_QUERY: &str = "SELECT c.id,c.kind,c.title,c.created_by,c.created_at,CASE WHEN c.kind='group' THEN c.avatar_attachment_id END avatar_attachment_id,CASE WHEN c.kind='direct' THEN (SELECT cm_peer.user_id FROM conversation_members cm_peer WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1) END counterpart_user_id,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.username FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1),(SELECT b.name FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1)) END counterpart_name,CASE WHEN c.kind='direct' THEN COALESCE((SELECT p.avatar_attachment_id FROM conversation_members cm_peer JOIN profiles p ON p.user_id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1),(SELECT b.avatar_attachment_id FROM conversation_members cm_peer JOIN bots b ON b.id=cm_peer.user_id WHERE cm_peer.conversation_id=c.id AND (cm_peer.user_id<>? OR c.direct_key='user:'||cm.user_id||':user:'||cm.user_id) LIMIT 1)) END counterpart_avatar_attachment_id,(SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_body,(SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_at,(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) latest_message_id,(SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND created_at>cm.last_read_at AND sender_id<>?) unread_count FROM conversations c JOIN conversation_members cm ON cm.conversation_id=c.id WHERE c.id=? AND cm.user_id=?";
 
 #[derive(Clone)]
 pub struct AppState {
@@ -1621,11 +1621,6 @@ async fn open_direct(
     Path(identifier): Path<String>,
 ) -> Result<axum::Json<Conversation>, AppError> {
     let target = user_id_from_identifier(&state.db, &identifier).await?;
-    if target == user.id {
-        return Err(AppError::bad_request(
-            "cannot open a direct conversation with yourself",
-        ));
-    }
     let direct_key = direct_key(&user.id, &target);
     let now = chrono::Utc::now().timestamp();
     let id = Uuid::new_v4().to_string();
@@ -1793,20 +1788,25 @@ async fn send_message(
         },
     )
     .await?;
-    let recipients: Vec<String> = conversation_member_ids(&state.db, &id)
+    let other_members: Vec<String> = conversation_member_ids(&state.db, &id)
         .await?
         .into_iter()
         .filter(|member_id| member_id != &user.id)
         .collect();
+    let message_recipients = if other_members.is_empty() {
+        vec![user.id.clone()]
+    } else {
+        other_members.clone()
+    };
     let _ = state.events.send(ServerEvent {
-        recipients: recipients.clone(),
+        recipients: message_recipients,
         kind: ServerEventKind::Message {
             conversation_id: id.clone(),
             sender_id: user.id.clone(),
             message: Box::new(message.clone()),
         },
     });
-    let _ = state.events.send(ServerEvent::unread(recipients));
+    let _ = state.events.send(ServerEvent::unread(other_members));
     dispatch_bark_notifications(state, id, Some(user.id), message.clone());
     Ok(axum::Json(message))
 }
@@ -4482,6 +4482,7 @@ mod tests {
     #[test]
     fn direct_key_is_stable_for_both_members() {
         assert_eq!(direct_key("a", "b"), direct_key("b", "a"));
+        assert_eq!(direct_key("a", "a"), "user:a:user:a");
     }
 
     #[test]
@@ -6944,6 +6945,114 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(members, 2);
+    }
+
+    #[tokio::test]
+    async fn open_direct_allows_messaging_yourself_and_reuses_the_self_conversation() {
+        let pool = db::connect_memory().await.unwrap();
+        sqlx::query("INSERT INTO users(id,type,created_at) VALUES('viewer','human',0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO profiles(user_id,username,intro,avatar_attachment_id,updated_at) VALUES('viewer','alice','','avatar-1',0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // A legacy direct conversation whose peer bot was deleted must keep null counterpart fields.
+        sqlx::query(
+            "INSERT INTO conversations(id,kind,title,direct_key,created_by,created_at) VALUES('orphan-bot-dm','direct','','user:deleted-bot:user:viewer','viewer',0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversation_members(conversation_id,user_id,role,joined_at) VALUES('orphan-bot-dm','viewer','member',0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let state = test_state(pool.clone());
+        let axum::Json(by_username) = open_direct(
+            State(state.clone()),
+            axum::Extension(UserIdentity {
+                id: "viewer".into(),
+            }),
+            Path("alice".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(by_username.kind, "direct");
+        assert_eq!(by_username.counterpart_user_id.as_deref(), Some("viewer"));
+        assert_eq!(by_username.counterpart_name.as_deref(), Some("alice"));
+        assert_eq!(
+            by_username.counterpart_avatar_attachment_id.as_deref(),
+            Some("avatar-1")
+        );
+
+        let axum::Json(by_id) = open_direct(
+            State(state.clone()),
+            axum::Extension(UserIdentity {
+                id: "viewer".into(),
+            }),
+            Path("viewer".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(by_id.id, by_username.id);
+
+        let members: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM conversation_members WHERE conversation_id=?")
+                .bind(&by_username.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(members, 1);
+
+        let axum::Json(listed) = list_conversations(
+            State(state.clone()),
+            axum::Extension(UserIdentity {
+                id: "viewer".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let self_conv = listed.iter().find(|c| c.id == by_username.id).unwrap();
+        assert_eq!(self_conv.counterpart_user_id.as_deref(), Some("viewer"));
+        assert_eq!(self_conv.counterpart_name.as_deref(), Some("alice"));
+        assert_eq!(
+            self_conv.counterpart_avatar_attachment_id.as_deref(),
+            Some("avatar-1")
+        );
+        let orphan = listed.iter().find(|c| c.id == "orphan-bot-dm").unwrap();
+        assert_eq!(orphan.counterpart_user_id, None);
+        assert_eq!(orphan.counterpart_name, None);
+
+        let mut events = state.events.subscribe();
+        let axum::Json(sent) = send_message(
+            State(state.clone()),
+            axum::Extension(UserIdentity {
+                id: "viewer".into(),
+            }),
+            Path(by_username.id.clone()),
+            axum::Json(SendMessageInput {
+                body: "note to self".to_owned(),
+                attachment_ids: Vec::new(),
+                urgent: false,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(sent.message.body, "note to self");
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.recipients, vec!["viewer".to_owned()]);
+        assert!(matches!(event.kind, ServerEventKind::Message { .. }));
+        assert_eq!(unread_total(&pool, "viewer").await.unwrap(), 0);
     }
 
     #[test]

@@ -587,7 +587,7 @@ curl --fail-with-body "{origin}/api/conversations/$CONVERSATION_ID/messages" \
 
 ### 4. Send a direct message (`messages:write`)
 
-Open or reuse the direct conversation with a target user (`identifier` may be a `user_id` UUID or exact `username`), then post a message to the returned conversation `id`:
+Open or reuse the direct conversation with a target user (`identifier` may be a `user_id` UUID or exact `username`, including your own to message yourself), then post a message to the returned conversation `id`:
 
 ```bash
 CONVERSATION_ID=$(curl --fail-with-body -sS -X POST \
