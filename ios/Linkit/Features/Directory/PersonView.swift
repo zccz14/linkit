@@ -34,7 +34,7 @@ struct PersonView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isOpening || isSelf)
+            .disabled(isOpening)
             if isSelf {
                 Text(app.locale.t("person.self"))
                     .font(.footnote)

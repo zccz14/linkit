@@ -167,9 +167,10 @@ describe("LinkitUserInfo", () => {
     await waitFor(() => expect(opened.location.replace).toHaveBeenCalledWith("https://linkit.example.test/#/conversations/conversation-1"));
   });
 
-  it("rejects messaging yourself and closes the provisional window", async () => {
+  it("opens a direct conversation with yourself and closes the provisional window on error", async () => {
     const opened = { opener: {} as Window | null, location: { replace: vi.fn() }, close: vi.fn() } as unknown as Window;
     vi.spyOn(window, "open").mockReturnValue(opened);
+    let failDirect = false;
     vi.spyOn(globalThis, "fetch")
       .mockImplementation((input) => {
         const url = String(input);
@@ -177,13 +178,20 @@ describe("LinkitUserInfo", () => {
         if (provider) return provider;
         if (url.endsWith("/api/public/profiles/batch")) return Promise.resolve(json([alice]));
         if (url.endsWith("/api/user-notes/batch")) return Promise.resolve(json([]));
-        if (url.endsWith("/api/me")) return Promise.resolve(json({ id: alice.user_id, root: false, profile: null }));
+        if (url.endsWith(`/api/conversations/direct/${alice.user_id}`)) {
+          if (failDirect) return Promise.resolve(new Response(JSON.stringify({ error: { message: "Unable to open direct message." } }), { status: 500, headers: { "Content-Type": "application/json" } }));
+          return Promise.resolve(json({ id: "self-conversation", kind: "direct" }));
+        }
         throw new Error(`Unexpected Linkit request: ${url}`);
       });
     renderInfo();
     fireEvent.click(await screen.findByRole("button", { name: /user information: alice/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Message" }));
-    expect(await screen.findByText("You can't send a direct message to yourself.")).toBeInTheDocument();
+    await waitFor(() => expect(opened.location.replace).toHaveBeenCalledWith("https://linkit.example.test/#/conversations/self-conversation"));
+
+    failDirect = true;
+    fireEvent.click(await screen.findByRole("button", { name: "Message" }));
+    expect(await screen.findByText("Unable to open direct message.")).toBeInTheDocument();
     expect(opened.close).toHaveBeenCalled();
   });
 
