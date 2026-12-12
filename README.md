@@ -35,6 +35,12 @@ speak as a human user.
 - **User API keys** — personal `uk-…` tokens created on the **API keys** page
   authenticate as their creating human on the normal routes, so scripts can
   send messages as you; revocation is immediate.
+- **Cybion Thread Tokens** — short-lived EdDSA JWTs minted by Cybion
+  (`create_thread_token`) authenticate as the owning human user on normal routes
+  within the scopes explicitly enabled on the **Cybion** settings page
+  (`#/settings/cybion`). All scopes are disabled by default, and
+  `GET /.well-known/agent.md` publishes a machine-friendly Markdown guide for
+  Agents.
 - **Native iOS app** — a SwiftUI client under [`ios/`](ios/README.md) with Auth Mini sign-in,
   direct and group messaging, mentions, attachments, live SSE updates and profile
   preferences.
@@ -118,6 +124,29 @@ curl --fail-with-body https://linkit.ntnl.io/api/conversations/CONVERSATION_ID/m
 Tokens are shown exactly once, stored as hashes, and a revoked key fails on
 its next request. See [the user API key guide](docs/user-api-keys.md) for the
 creation flow, management API and boundaries.
+
+## Cybion Thread Tokens and Agent Guide
+
+Cybion Threads can call Linkit on behalf of their owning user by minting a
+60-second EdDSA JWT with `create_thread_token` and passing it as
+`Authorization: Bearer <token>`. Linkit verifies the signature against
+`https://cybion.ntnl.io/.well-known/jwks.json`, checks `iss`, `exp`, `sub`, and
+`user_id`, and enforces the scopes that user explicitly enabled at
+**Tools → Cybion** (`#/settings/cybion`):
+
+- `messages:read` — read conversations, messages, unread count, events, and attachments
+- `messages:write` — open direct conversations, send messages, upload attachments, mark read
+- `directory:read` — search users, list directory, inspect profiles, read personal notes
+- `conversations:manage` — create, rename, delete groups and manage members
+- `profile:write` — update profile details and personal contact notes
+
+All scopes are off by default, and high-privilege control planes
+(`/api/settings/*`, `/api/user-api-keys*`, `/api/bots*`, `/api/admin/*`, and
+`?act_as=...`) are always denied for Thread Tokens.
+
+Linkit also serves a public Markdown guide at `GET /.well-known/agent.md` so
+Agents can discover authentication, scope requirements, and ready-to-run `curl`
+workflows directly from the service.
 
 ## External profile lookup
 

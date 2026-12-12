@@ -84,6 +84,21 @@ export type UserApiKey = {
   created_at: number;
 };
 
+export type CybionThreadTokenScope =
+  | "messages:read"
+  | "messages:write"
+  | "directory:read"
+  | "conversations:manage"
+  | "profile:write";
+
+export type CybionThreadTokenSettings = {
+  issuer: string;
+  agent_guide_url: string;
+  available_scopes: CybionThreadTokenScope[];
+  scopes: CybionThreadTokenScope[];
+  updated_at?: number;
+};
+
 export type Config = {
   setup_required: boolean;
   auth_issuer?: string;

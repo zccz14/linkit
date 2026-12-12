@@ -32,6 +32,7 @@ import {
   ChevronLeftIcon,
   CpuIcon,
   DatabaseIcon,
+  ExternalLinkIcon,
   FileIcon,
   HardDriveIcon,
   ImageIcon,
@@ -44,6 +45,7 @@ import {
   RotateCcwIcon,
   SearchIcon,
   SendIcon,
+  ShieldCheckIcon,
   SmartphoneIcon,
   Trash2Icon,
   type LucideIcon,
@@ -141,6 +143,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -176,6 +179,8 @@ import {
   type MessagePage,
   type Profile,
   type SystemOverview,
+  type CybionThreadTokenScope,
+  type CybionThreadTokenSettings,
   type UserApiKey,
 } from "@/lib/api";
 import { negotiateLocale, type TranslationKey } from "@/lib/locale";
@@ -536,6 +541,11 @@ function LinkitShell({
       to: "/settings/api-keys",
     },
     {
+      icon: ShieldCheckIcon,
+      label: t("navigation.cybion"),
+      to: "/settings/cybion",
+    },
+    {
       icon: BellIcon,
       label: t("navigation.notifications"),
       to: "/settings/notifications",
@@ -613,6 +623,10 @@ function LinkitShell({
         />
         <Route path="/settings/api-keys" element={<ApiKeys sdk={sdk} />} />
         <Route
+          path="/settings/cybion"
+          element={<CybionThreadTokens sdk={sdk} />}
+        />
+        <Route
           path="/settings/notifications"
           element={<BarkNotifications sdk={sdk} />}
         />
@@ -651,6 +665,8 @@ function appPageTitle(pathname: string, t: (key: TranslationKey) => string) {
   if (pathname.startsWith("/groups")) return t("group.title");
   if (pathname.startsWith("/bots")) return t("bots.title");
   if (pathname.startsWith("/settings/api-keys")) return t("apiKeys.title");
+  if (pathname.startsWith("/settings/cybion"))
+    return t("cybionSettings.title");
   if (pathname.startsWith("/settings/notifications"))
     return t("barkSettings.title");
   if (pathname.startsWith("/settings/profile")) return t("profile.title");
@@ -2601,6 +2617,228 @@ function ApiKeys({ sdk }: { sdk: AuthMiniApi }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </Page>
+  );
+}
+
+const cybionScopeOrder: CybionThreadTokenScope[] = [
+  "messages:read",
+  "messages:write",
+  "directory:read",
+  "conversations:manage",
+  "profile:write",
+];
+
+const cybionScopeCopy: Record<
+  CybionThreadTokenScope,
+  { label: TranslationKey; description: TranslationKey }
+> = {
+  "messages:read": {
+    label: "cybionSettings.scope.messagesRead.label",
+    description: "cybionSettings.scope.messagesRead.description",
+  },
+  "messages:write": {
+    label: "cybionSettings.scope.messagesWrite.label",
+    description: "cybionSettings.scope.messagesWrite.description",
+  },
+  "directory:read": {
+    label: "cybionSettings.scope.directoryRead.label",
+    description: "cybionSettings.scope.directoryRead.description",
+  },
+  "conversations:manage": {
+    label: "cybionSettings.scope.conversationsManage.label",
+    description: "cybionSettings.scope.conversationsManage.description",
+  },
+  "profile:write": {
+    label: "cybionSettings.scope.profileWrite.label",
+    description: "cybionSettings.scope.profileWrite.description",
+  },
+};
+
+function CybionThreadTokens({ sdk }: { sdk: AuthMiniApi }) {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["settings", "cybion-thread-token"],
+    queryFn: () =>
+      api<CybionThreadTokenSettings>(sdk, "/api/settings/cybion-thread-token"),
+  });
+  const update = useMutation({
+    mutationFn: (scopes: CybionThreadTokenScope[]) =>
+      api<CybionThreadTokenSettings>(sdk, "/api/settings/cybion-thread-token", {
+        method: "PUT",
+        body: JSON.stringify({ scopes }),
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["settings", "cybion-thread-token"], updated);
+      toast.success(t("cybionSettings.saved"));
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  if (settings.isPending)
+    return <LoadingScreen>{t("profile.loading")}</LoadingScreen>;
+  if (settings.isError)
+    return <LoadingScreen>{settings.error.message}</LoadingScreen>;
+
+  const data = settings.data;
+  const enabledScopes = new Set(data.scopes);
+  const availableScopes = data.available_scopes.length
+    ? data.available_scopes
+    : cybionScopeOrder;
+
+  const toggleScope = (scope: CybionThreadTokenScope, checked: boolean) => {
+    const next = new Set(enabledScopes);
+    if (checked) next.add(scope);
+    else next.delete(scope);
+    update.mutate(availableScopes.filter((item) => next.has(item)));
+  };
+
+  const copyGuideUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(data.agent_guide_url);
+      toast.success(t("cybionSettings.copied"));
+    } catch {
+      toast.error(t("cybionSettings.copyFailed"));
+    }
+  };
+
+  return (
+    <Page
+      title={t("cybionSettings.title")}
+      description={t("cybionSettings.description")}
+    >
+      <div className="flex flex-col gap-5">
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheckIcon className="size-4 shrink-0" />
+                {t("cybionSettings.scopesTitle")}
+              </CardTitle>
+              <CardDescription>
+                {t("cybionSettings.scopesDescription")}
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant={data.scopes.length ? "default" : "secondary"}>
+                {data.scopes.length
+                  ? t("cybionSettings.enabledCount", {
+                      count: String(data.scopes.length),
+                      total: String(availableScopes.length),
+                    })
+                  : t("cybionSettings.disabled")}
+              </Badge>
+              {data.scopes.length > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={update.isPending}
+                  onClick={() => update.mutate([])}
+                >
+                  {t("cybionSettings.disableAll")}
+                </Button>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="divide-y rounded-lg border">
+              {availableScopes.map((scope) => {
+                const copy = cybionScopeCopy[scope];
+                const checked = enabledScopes.has(scope);
+                return (
+                  <div
+                    key={scope}
+                    className="flex items-start justify-between gap-4 p-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium">
+                          {t(copy.label)}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-xs font-normal"
+                        >
+                          {scope}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {t(copy.description)}
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label={t(copy.label)}
+                      checked={checked}
+                      disabled={update.isPending}
+                      onCheckedChange={(nextChecked) =>
+                        toggleScope(scope, nextChecked)
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("cybionSettings.boundary")}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("cybionSettings.guideTitle")}</CardTitle>
+            <CardDescription>
+              {t("cybionSettings.guideDescription")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <Field>
+              <FieldLabel htmlFor="cybion-agent-guide-url">
+                {t("cybionSettings.guideUrl")}
+              </FieldLabel>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="cybion-agent-guide-url"
+                  className="min-w-0 flex-1 font-mono text-xs"
+                  readOnly
+                  value={data.agent_guide_url}
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => void copyGuideUrl()}
+                >
+                  <CopyIcon data-icon="inline-start" />
+                  {t("cybionSettings.copyUrl")}
+                </Button>
+                <Button
+                  variant="outline"
+                  nativeButton={false}
+                  render={
+                    <a
+                      href={data.agent_guide_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    />
+                  }
+                >
+                  <ExternalLinkIcon data-icon="inline-start" />
+                  {t("cybionSettings.openGuide")}
+                </Button>
+              </div>
+            </Field>
+            <Separator />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="text-muted-foreground">
+                {t("cybionSettings.issuer")}
+              </span>
+              <code className="rounded bg-muted px-2 py-0.5 font-mono text-xs">
+                {data.issuer}
+              </code>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </Page>
   );
 }
