@@ -100,6 +100,28 @@ pub async fn authenticate(
             return AppError::unauthorized("invalid or expired bearer token").into_response();
         };
         UserIdentity { id }
+    } else if state.thread_tokens.looks_like_thread_token(token) {
+        if has_act_as(request.uri().query()) {
+            return AppError::forbidden("Cybion thread tokens cannot use act_as").into_response();
+        }
+        let verified = match state.thread_tokens.verify(token).await {
+            Ok(verified) => verified,
+            Err(error) => return error.into_response(),
+        };
+        if let Err(error) = crate::thread_tokens::authorize(
+            &state.db,
+            &verified.user_id,
+            request.method(),
+            request.uri().path(),
+        )
+        .await
+        {
+            return error.into_response();
+        }
+        request.extensions_mut().insert(UserIdentity {
+            id: verified.user_id,
+        });
+        return next.run(request).await;
     } else {
         let layers = match state.auth.layers().await {
             Ok(layers) => layers,
@@ -176,6 +198,11 @@ async fn resolve_act_as(
         ));
     }
     Ok(UserIdentity { id: bot_id })
+}
+
+fn has_act_as(query: Option<&str>) -> bool {
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .any(|(key, _)| key == "act_as")
 }
 
 pub(crate) fn token_hash(token: &str) -> String {
@@ -603,5 +630,301 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(users, 2);
+    }
+
+    fn cybion_token(key: &Ed25519KeyPair, kid: &str, thread_id: &str, user_id: &str) -> String {
+        let now = chrono::Utc::now().timestamp();
+        let header =
+            URL_SAFE_NO_PAD.encode(json!({"alg": "EdDSA", "kid": kid, "typ": "JWT"}).to_string());
+        let payload = URL_SAFE_NO_PAD.encode(
+            json!({
+                "iss": crate::thread_tokens::CYBION_ISSUER,
+                "sub": thread_id,
+                "user_id": user_id,
+                "iat": now,
+                "exp": now + 60,
+            })
+            .to_string(),
+        );
+        let message = format!("{header}.{payload}");
+        format!(
+            "{message}.{}",
+            URL_SAFE_NO_PAD.encode(key.sign(message.as_bytes()).as_ref())
+        )
+    }
+
+    async fn call_with(
+        state: AppState,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            builder = builder.header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let body = if let Some(json_value) = body {
+            builder = builder.header(axum::http::header::CONTENT_TYPE, "application/json");
+            Body::from(json_value.to_string())
+        } else {
+            Body::empty()
+        };
+        crate::router(state)
+            .oneshot(builder.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn cybion_thread_token_respects_user_configured_scopes_and_sends_messages_as_user() {
+        let (mut state, auth_key, auth_issuer) = issuer_fixture().await;
+        let cybion_key = Ed25519KeyPair::from_seed_unchecked(&[77; 32]).unwrap();
+        let cybion_pub: [u8; 32] = cybion_key.public_key().as_ref().try_into().unwrap();
+        state.thread_tokens = crate::thread_tokens::ThreadTokenVerifier::pinned(
+            std::collections::HashMap::from([("cybion-k1".to_owned(), cybion_pub)]),
+        );
+
+        let alice = "550e8400-e29b-41d4-a716-446655440001";
+        let bob = "550e8400-e29b-41d4-a716-446655440002";
+        sqlx::query("INSERT INTO users(id,type,created_at) VALUES(?,'human',0),(?,'human',0),('bot-1','bot',0)")
+            .bind(alice)
+            .bind(bob)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles(user_id,username,intro,updated_at) VALUES(?,'alice','',0),(?,'bob','',0)")
+            .bind(alice)
+            .bind(bob)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let bot_token = "sk-bot-secret";
+        sqlx::query("INSERT INTO bots(id,owner_user_id,name,token_prefix,token_hash,created_at,updated_at) VALUES('bot-1',?,'Helper','sk-bot-sec',?,0,0)")
+            .bind(alice)
+            .bind(token_hash(bot_token))
+            .execute(&state.db)
+            .await
+            .unwrap();
+
+        let alice_session = token(&auth_key, claims(&auth_issuer, alice));
+        let thread_jwt = cybion_token(&cybion_key, "cybion-k1", "thread-abc", alice);
+
+        // Default: no scopes enabled -> all thread token requests are rejected with 403.
+        assert_eq!(
+            call(state.clone(), "/api/me", &thread_jwt).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            call(state.clone(), "/api/conversations", &thread_jwt)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        // An unprovisioned user with a valid thread token is rejected without creating an account.
+        let ghost_jwt = cybion_token(&cybion_key, "cybion-k1", "thread-ghost", "ghost-user");
+        assert_eq!(
+            call(state.clone(), "/api/me", &ghost_jwt).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        let ghost_exists: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id='ghost-user'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(ghost_exists, 0);
+
+        // Human user reads default settings (empty scopes) and enables messages:write only.
+        let initial = call_with(
+            state.clone(),
+            "GET",
+            "/api/settings/cybion-thread-token",
+            Some(&alice_session),
+            None,
+        )
+        .await;
+        assert_eq!(initial.status(), StatusCode::OK);
+        let initial_body = json_body(initial).await;
+        assert_eq!(initial_body["scopes"], json!([]));
+        assert_eq!(
+            initial_body["issuer"],
+            json!(crate::thread_tokens::CYBION_ISSUER)
+        );
+
+        // Bot token cannot access or update Cybion thread token settings.
+        assert_eq!(
+            call_with(
+                state.clone(),
+                "GET",
+                "/api/settings/cybion-thread-token",
+                Some(bot_token),
+                None,
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        // Unknown scope is rejected with 400.
+        assert_eq!(
+            call_with(
+                state.clone(),
+                "PUT",
+                "/api/settings/cybion-thread-token",
+                Some(&alice_session),
+                Some(json!({"scopes": ["invalid:scope"]})),
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+
+        // Enable messages:write.
+        let updated = call_with(
+            state.clone(),
+            "PUT",
+            "/api/settings/cybion-thread-token",
+            Some(&alice_session),
+            Some(json!({"scopes": ["messages:write"]})),
+        )
+        .await;
+        assert_eq!(updated.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(updated).await["scopes"],
+            json!(["messages:write"])
+        );
+
+        // Thread token can check /api/me, open direct conversation, and send a message as Alice.
+        let me_res = call(state.clone(), "/api/me", &thread_jwt).await;
+        assert_eq!(me_res.status(), StatusCode::OK);
+        assert_eq!(json_body(me_res).await["id"], alice);
+
+        let direct = call_with(
+            state.clone(),
+            "POST",
+            "/api/conversations/direct/bob",
+            Some(&thread_jwt),
+            None,
+        )
+        .await;
+        assert_eq!(direct.status(), StatusCode::OK);
+        let conversation_id = json_body(direct).await["id"].as_str().unwrap().to_owned();
+
+        let sent = call_with(
+            state.clone(),
+            "POST",
+            &format!("/api/conversations/{conversation_id}/messages"),
+            Some(&thread_jwt),
+            Some(json!({"body": "Sent via Cybion thread token", "attachment_ids": [], "urgent": false})),
+        )
+        .await;
+        assert_eq!(sent.status(), StatusCode::OK);
+        let sent_body = json_body(sent).await;
+        assert_eq!(sent_body["sender_kind"], "user");
+        assert_eq!(sent_body["sender_id"], alice);
+        assert_eq!(sent_body["body"], "Sent via Cybion thread token");
+
+        // Reading messages or directory is still forbidden without messages:read / directory:read.
+        let read_denied = call(
+            state.clone(),
+            &format!("/api/conversations/{conversation_id}/messages"),
+            &thread_jwt,
+        )
+        .await;
+        assert_eq!(read_denied.status(), StatusCode::FORBIDDEN);
+        assert!(
+            json_body(read_denied).await["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("messages:read")
+        );
+        assert_eq!(
+            call(state.clone(), "/api/users/search?query=bob", &thread_jwt)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        // Enable all scopes -> reading messages works, but control planes & act_as stay forbidden.
+        let all_res = call_with(
+            state.clone(),
+            "PUT",
+            "/api/settings/cybion-thread-token",
+            Some(&alice_session),
+            Some(json!({"scopes": crate::thread_tokens::ALL_SCOPES})),
+        )
+        .await;
+        assert_eq!(all_res.status(), StatusCode::OK);
+
+        let msgs = call(
+            state.clone(),
+            &format!("/api/conversations/{conversation_id}/messages"),
+            &thread_jwt,
+        )
+        .await;
+        assert_eq!(msgs.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(msgs).await["messages"].as_array().unwrap().len(),
+            1
+        );
+
+        // High-privilege control planes and act_as are always denied for thread tokens.
+        for (method, path) in [
+            ("GET", "/api/settings/cybion-thread-token"),
+            ("PUT", "/api/settings/cybion-thread-token"),
+            ("GET", "/api/user-api-keys"),
+            ("POST", "/api/user-api-keys"),
+            ("GET", "/api/bots"),
+            ("GET", "/api/settings/bark"),
+            ("GET", "/api/admin/resources"),
+            ("GET", "/api/conversations?act_as=bot-1"),
+        ] {
+            assert_eq!(
+                call_with(state.clone(), method, path, Some(&thread_jwt), None)
+                    .await
+                    .status(),
+                StatusCode::FORBIDDEN,
+                "{method} {path} must be forbidden for thread tokens"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn well_known_agent_guide_is_public_markdown_and_unknown_well_known_is_404() {
+        let state = crate::tests::test_state(crate::db::connect_memory().await.unwrap());
+        sqlx::query(
+            "UPDATE app_meta SET value='https://linkit.example.com' WHERE key='public_origin'",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let response = call_with(state.clone(), "GET", "/.well-known/agent.md", None, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap(),
+            "text/markdown; charset=utf-8"
+        );
+        let text = String::from_utf8(
+            response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(text.contains("https://linkit.example.com/api/conversations"));
+        assert!(text.contains("create_thread_token"));
+        assert!(text.contains("messages:write"));
+        assert!(text.contains("messages:read"));
+
+        let missing = call_with(state, "GET", "/.well-known/unknown.txt", None, None).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }

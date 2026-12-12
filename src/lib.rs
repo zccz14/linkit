@@ -4,6 +4,7 @@ pub mod bark;
 pub mod config;
 pub mod db;
 mod directory;
+pub mod thread_tokens;
 
 use std::{
     io::Cursor,
@@ -61,6 +62,7 @@ pub struct AppState {
     pub db: SqlitePool,
     directory_sync_lock: Arc<tokio::sync::Mutex<()>>,
     pub auth: AuthManager,
+    pub thread_tokens: thread_tokens::ThreadTokenVerifier,
     pub uploads: Arc<PathBuf>,
     bark: bark::BarkGateway,
     database_path: Arc<PathBuf>,
@@ -86,6 +88,7 @@ impl AppState {
             db,
             directory_sync_lock: Arc::new(tokio::sync::Mutex::new(())),
             auth,
+            thread_tokens: thread_tokens::ThreadTokenVerifier::new(),
             uploads: Arc::new(bootstrap.upload_dir),
             bark,
             database_path: Arc::new(bootstrap.database_path),
@@ -130,6 +133,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/settings/bark/devices/{id}",
             axum::routing::delete(delete_bark_device),
+        )
+        .route(
+            "/api/settings/cybion-thread-token",
+            get(cybion_thread_token_settings).put(update_cybion_thread_token_settings),
         )
         .route("/api/users", get(list_users))
         .route("/api/users/search", get(search_users))
@@ -181,6 +188,7 @@ pub fn router(state: AppState) -> Router {
         );
 
     Router::new()
+        .route("/.well-known/agent.md", get(well_known_agent_guide))
         .route("/api/health", get(health))
         .route("/api/config", get(public_config))
         .merge(public_profiles)
@@ -2118,6 +2126,61 @@ async fn create_user_api_key(
     Ok(axum::Json(CreatedUserApiKey { key, token }))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateCybionThreadTokenInput {
+    scopes: Vec<String>,
+}
+
+async fn cybion_thread_token_settings(
+    State(state): State<AppState>,
+    axum::Extension(user): axum::Extension<UserIdentity>,
+) -> Result<axum::Json<thread_tokens::CybionThreadTokenSettings>, AppError> {
+    require_human(&state.db, &user.id).await?;
+    let public_origin = meta(&state.db, "public_origin").await?;
+    Ok(axum::Json(
+        thread_tokens::read_settings(
+            &state.db,
+            &user.id,
+            state.thread_tokens.issuer(),
+            &public_origin,
+        )
+        .await?,
+    ))
+}
+
+async fn update_cybion_thread_token_settings(
+    State(state): State<AppState>,
+    axum::Extension(user): axum::Extension<UserIdentity>,
+    axum::Json(input): axum::Json<UpdateCybionThreadTokenInput>,
+) -> Result<axum::Json<thread_tokens::CybionThreadTokenSettings>, AppError> {
+    require_human(&state.db, &user.id).await?;
+    thread_tokens::save_scopes(&state.db, &user.id, input.scopes).await?;
+    let public_origin = meta(&state.db, "public_origin").await?;
+    Ok(axum::Json(
+        thread_tokens::read_settings(
+            &state.db,
+            &user.id,
+            state.thread_tokens.issuer(),
+            &public_origin,
+        )
+        .await?,
+    ))
+}
+
+async fn well_known_agent_guide(State(state): State<AppState>) -> Result<Response, AppError> {
+    let public_origin = meta(&state.db, "public_origin").await?;
+    let body = thread_tokens::render_agent_guide(&public_origin, state.thread_tokens.issuer());
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        body,
+    )
+        .into_response())
+}
+
 async fn delete_user_api_key(
     State(state): State<AppState>,
     axum::Extension(user): axum::Extension<UserIdentity>,
@@ -3250,7 +3313,10 @@ include!(concat!(env!("OUT_DIR"), "/embedded_assets_fingerprint.rs"));
 struct Assets;
 
 async fn static_asset(uri: axum::http::Uri) -> Response {
-    if uri.path().starts_with("/api/") || uri.path().starts_with("/bot/") {
+    if uri.path().starts_with("/api/")
+        || uri.path().starts_with("/bot/")
+        || uri.path().starts_with("/.well-known/")
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     let requested = uri.path().trim_start_matches('/');
@@ -3297,6 +3363,7 @@ mod tests {
             db,
             directory_sync_lock: Arc::new(tokio::sync::Mutex::new(())),
             auth: AuthManager::default(),
+            thread_tokens: thread_tokens::ThreadTokenVerifier::new(),
             uploads: Arc::new(std::env::temp_dir()),
             bark,
             database_path: Arc::new(std::env::temp_dir().join("linkit-test.sqlite3")),

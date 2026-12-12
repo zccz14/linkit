@@ -49,6 +49,7 @@ const english = {
   "navigation.directory": "Directory",
   "navigation.bots": "Bots",
   "navigation.apiKeys": "API keys",
+  "navigation.cybion": "Cybion",
   "navigation.notifications": "Notifications",
   "navigation.profile": "Profile",
   "navigation.admin": "Administration",
@@ -159,6 +160,42 @@ const english = {
   "apiKeys.revokeDescription":
     "Requests using this key fail immediately and the key cannot be restored. Scripts and tools stop working until you create a replacement.",
   "apiKeys.revoked": "API key revoked",
+  "cybionSettings.title": "Cybion Thread Token",
+  "cybionSettings.description":
+    "Configure which scopes Cybion Thread Tokens signed for your account may access when calling Linkit on your behalf.",
+  "cybionSettings.scopesTitle": "Allowed scopes",
+  "cybionSettings.scopesDescription":
+    "Every scope is disabled by default. Changes apply to the next API request.",
+  "cybionSettings.enabledCount": "{count} of {total} enabled",
+  "cybionSettings.disabled": "Disabled",
+  "cybionSettings.disableAll": "Disable all",
+  "cybionSettings.saved": "Cybion Thread Token scopes updated",
+  "cybionSettings.boundary":
+    "API keys, Bots, Bark notifications, Cybion scope settings, admin routes, and act_as are never accessible to Thread Tokens.",
+  "cybionSettings.scope.messagesRead.label": "Read messages & conversations",
+  "cybionSettings.scope.messagesRead.description":
+    "List conversations, inspect members, read message history, unread count, events, and attachments.",
+  "cybionSettings.scope.messagesWrite.label": "Send messages",
+  "cybionSettings.scope.messagesWrite.description":
+    "Open direct conversations, send messages as you, upload attachments, and mark conversations read.",
+  "cybionSettings.scope.directoryRead.label": "Read directory",
+  "cybionSettings.scope.directoryRead.description":
+    "Search users, list the directory, view profiles, and read your personal contact notes.",
+  "cybionSettings.scope.conversationsManage.label": "Manage groups",
+  "cybionSettings.scope.conversationsManage.description":
+    "Create, rename, or delete group conversations and add or remove group members.",
+  "cybionSettings.scope.profileWrite.label": "Edit profile & notes",
+  "cybionSettings.scope.profileWrite.description":
+    "Update your profile details and save or delete your personal notes on other users.",
+  "cybionSettings.guideTitle": "Agent API guide",
+  "cybionSettings.guideDescription":
+    "Share this Well-Known Markdown URL with any Cybion Agent so it knows how to authenticate and call Linkit.",
+  "cybionSettings.guideUrl": "Well-Known Markdown URL",
+  "cybionSettings.issuer": "Trusted issuer",
+  "cybionSettings.copyUrl": "Copy URL",
+  "cybionSettings.copied": "Agent guide URL copied",
+  "cybionSettings.copyFailed": "Could not copy the Agent guide URL",
+  "cybionSettings.openGuide": "Open Markdown",
   "botView.viewingAs": "Viewing as {name}",
   "botView.readOnly": "Read-only",
   "botView.exit": "Exit bot view",
@@ -299,6 +336,7 @@ const chinese: Record<TranslationKey, string> = {
   "navigation.directory": "用户目录",
   "navigation.bots": "机器人",
   "navigation.apiKeys": "API 密钥",
+  "navigation.cybion": "Cybion 令牌",
   "navigation.notifications": "通知",
   "navigation.profile": "个人资料",
   "navigation.admin": "管理后台",
@@ -408,6 +446,42 @@ const chinese: Record<TranslationKey, string> = {
   "apiKeys.revokeDescription":
     "使用此 Key 的请求会立即失败，且该 Key 无法恢复。在你创建替代 Key 之前，依赖它的脚本和工具将停止工作。",
   "apiKeys.revoked": "API Key 已撤销",
+  "cybionSettings.title": "Cybion 线程令牌",
+  "cybionSettings.description":
+    "配置 Cybion 为你签发的 Thread Token 在替你调用 Linkit API 时允许访问的权限范围（Scope）。",
+  "cybionSettings.scopesTitle": "允许的权限范围",
+  "cybionSettings.scopesDescription":
+    "所有权限默认关闭。修改后会在下一次 API 请求立即生效。",
+  "cybionSettings.enabledCount": "已开启 {count} / {total} 项",
+  "cybionSettings.disabled": "未开启",
+  "cybionSettings.disableAll": "全部关闭",
+  "cybionSettings.saved": "Cybion 线程令牌权限已更新",
+  "cybionSettings.boundary":
+    "API 密钥、Bot 管理、Bark 通知、Cybion 权限配置本身、管理后台与 act_as 永远不对 Thread Token 开放。",
+  "cybionSettings.scope.messagesRead.label": "读取消息与会话",
+  "cybionSettings.scope.messagesRead.description":
+    "查看会话列表、成员、消息历史、未读数、实时事件与消息附件。",
+  "cybionSettings.scope.messagesWrite.label": "发送消息",
+  "cybionSettings.scope.messagesWrite.description":
+    "以本人身份发起私聊、发送消息、上传附件并标记已读。",
+  "cybionSettings.scope.directoryRead.label": "查询联系人",
+  "cybionSettings.scope.directoryRead.description":
+    "搜索用户、浏览通讯录、查看资料以及读取你的联系人备注。",
+  "cybionSettings.scope.conversationsManage.label": "管理群聊",
+  "cybionSettings.scope.conversationsManage.description":
+    "创建、修改或删除群聊，以及添加或移除群成员。",
+  "cybionSettings.scope.profileWrite.label": "修改个人资料与备注",
+  "cybionSettings.scope.profileWrite.description":
+    "更新你的用户名、简介、头像，以及增删你对他人的私密备注。",
+  "cybionSettings.guideTitle": "Agent 使用文档",
+  "cybionSettings.guideDescription":
+    "将此 Well-Known Markdown 地址提供给任意 Cybion Agent，即可教它如何鉴权并调用 Linkit 服务。",
+  "cybionSettings.guideUrl": "Well-Known Markdown 地址",
+  "cybionSettings.issuer": "信任的签发方",
+  "cybionSettings.copyUrl": "复制地址",
+  "cybionSettings.copied": "Agent 文档地址已复制",
+  "cybionSettings.copyFailed": "无法复制 Agent 文档地址",
+  "cybionSettings.openGuide": "查看文档",
   "botView.viewingAs": "正在以「{name}」的视角查看",
   "botView.readOnly": "只读",
   "botView.exit": "退出视角",
