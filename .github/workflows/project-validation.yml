@@ -17,7 +17,8 @@ jobs:
       - name: Validate Sutra contracts
         run: |
           curl -fsSL https://github.com/zccz14/sutra/releases/download/rolling/install.sh | sh
-          ~/.local/bin/sutra check
+          export PATH="$HOME/.local/bin:$PATH"
+          sutra check
       - uses: pnpm/action-setup@v4
         with:
           version: 10.15.0
