@@ -29,6 +29,11 @@ function ThemeConsumer() {
   return <span data-testid="theme-probe">{`${theme}|${resolvedTheme}`}</span>;
 }
 
+function LanguageConsumer() {
+  const { lang, languages } = useLinkit();
+  return <span data-testid="lang-probe">{`${lang}|${languages.join(",")}`}</span>;
+}
+
 describe("LinkitProvider", () => {
   it("reports a Linkit-specific provider nesting error", () => {
     state.missing = true;
@@ -52,6 +57,12 @@ describe("LinkitProvider", () => {
     expect(screen.getByTestId("theme-probe")).toHaveTextContent("dark|dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.style.colorScheme).toBe("dark");
+  });
+
+  it("prefers the mirrored language preference before the profile resolves", () => {
+    window.localStorage.setItem("linkit.lang", "zh-CN");
+    render(<AuthMiniProvider authMiniBaseUrl="https://auth.example.test" autoRedirectToLogin={false}><LinkitProvider lang="en" linkitBaseUrl="https://linkit.example.test"><LanguageConsumer /></LinkitProvider></AuthMiniProvider>);
+    expect(screen.getByTestId("lang-probe")).toHaveTextContent("zh-CN|zh-CN");
   });
 });
 
