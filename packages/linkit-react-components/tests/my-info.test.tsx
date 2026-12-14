@@ -265,6 +265,64 @@ describe("LinkitMyInfo", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
+  it("switches the language from the header menu button and saves it immediately", async () => {
+    render(<LinkitProvider lang="en" linkitBaseUrl="https://linkit.example.test"><LanguageProbe /><LinkitMyInfo /></LinkitProvider>);
+    await screen.findByRole("button", { name: /alice/ });
+    const trigger = screen.getByRole("button", { name: "Language: Automatic (follow browser)" });
+    fireEvent.click(trigger);
+    const chinese = await screen.findByRole("menuitemradio", { name: "中文" });
+    fireEvent.click(chinese);
+    await waitFor(() => expect(screen.getByRole("button", { name: "语言: 中文" })).toBeEnabled());
+    expect(saveBody().lang).toBe("zh-CN");
+    expect(screen.getByTestId("language-probe")).toHaveTextContent("zh-CN|zh-CN");
+    expect(window.localStorage.getItem("linkit.lang")).toBe("zh-CN");
+    fireEvent.click(screen.getByRole("button", { name: "语言: 中文" }));
+    const auto = await screen.findByRole("menuitemradio", { name: "自动（跟随浏览器）" });
+    fireEvent.click(auto);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Language: Automatic (follow browser)" })).toBeEnabled());
+    expect(saveBody().lang).toBe("");
+    expect(window.localStorage.getItem("linkit.lang")).toBeNull();
+  });
+
+  it("reverts the header language when the save fails and surfaces the error in the dialog", async () => {
+    profileSaveStatus = 500;
+    render(<LinkitProvider lang="en" linkitBaseUrl="https://linkit.example.test"><LanguageProbe /><LinkitMyInfo /></LinkitProvider>);
+    await screen.findByRole("button", { name: /alice/ });
+    fireEvent.click(screen.getByRole("button", { name: "Language: Automatic (follow browser)" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "中文" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Language: Automatic (follow browser)" })).toBeEnabled());
+    expect(screen.getByTestId("language-probe")).toHaveTextContent("en|");
+    fireEvent.click(screen.getByRole("button", { name: /alice/ }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Theme save failed"));
+  });
+
+  it("lets signed-out viewers switch language from the header bar", async () => {
+    auth.isAuthenticated = false;
+    render(<LinkitProvider lang="en" linkitBaseUrl="https://linkit.example.test"><LanguageProbe /><LinkitMyInfo /></LinkitProvider>);
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Language: Automatic (follow browser)" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "中文" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "登录" })).toBeInTheDocument());
+    expect(screen.getByTestId("language-probe")).toHaveTextContent("zh-CN|zh-CN");
+    expect(window.localStorage.getItem("linkit.lang")).toBe("zh-CN");
+  });
+
+  it("keeps the close button inside the fixed dialog header and closes cleanly", async () => {
+    render(subject());
+    fireEvent.click(await screen.findByRole("button", { name: /alice/ }));
+    const dialog = screen.getByRole("dialog");
+    const header = dialog.querySelector(".linkit-my-info__dialog-header");
+    const body = dialog.querySelector(".linkit-my-info__body");
+    const footer = dialog.querySelector(".linkit-my-info__footer");
+    const closeButton = screen.getByRole("button", { name: "Close" });
+    expect(header).toContainElement(closeButton);
+    expect(body).not.toBeNull();
+    expect(footer).not.toBeNull();
+    expect(body).not.toContainElement(closeButton);
+    fireEvent.click(closeButton);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("organizes Auth Mini security actions inside its own dialog and signs out", async () => {
     render(subject());
     fireEvent.click(await screen.findByRole("button", { name: /alice/ }));

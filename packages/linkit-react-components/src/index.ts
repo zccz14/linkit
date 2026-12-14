@@ -1,5 +1,6 @@
 export {
   LinkitProvider,
+  linkitLangStorageKey,
   linkitThemeStorageKey,
   useLinkit,
   useLinkitUserInfo,

@@ -80,6 +80,10 @@ const useIsomorphicLayoutEffect = canUseDOM ? useLayoutEffect : useEffect;
 /// a reload keep the last known theme before the profile request resolves.
 export const linkitThemeStorageKey = "linkit.theme";
 
+/// The localStorage mirror of the viewer's language preference. It keeps the
+/// last chosen language across reloads and while signed out.
+export const linkitLangStorageKey = "linkit.lang";
+
 export type LinkitServerEvent =
   | { type: "message"; conversationId: string; message: LinkitMessage }
   | { type: "unread"; total: number }
@@ -93,6 +97,8 @@ export type LinkitContextValue = {
   lang: string;
   /** The viewer's stored language priority list, for example ["zh-CN", "en-US"]; empty when unset. */
   languages: readonly string[];
+  /** Persists a language preference to the signed-in profile (or local storage while signed out) and applies it immediately. */
+  setLang: (lang: string) => Promise<void>;
   /** The viewer's stored theme preference: "system", "dark", or "light". */
   theme: LinkitTheme;
   /** The theme applied to the document right now: "dark" or "light". */
@@ -722,7 +728,44 @@ export function LinkitProvider({
     },
     [myProfile, saveMyProfile],
   );
-  const languages = useMemo(() => parseLanguages(myProfile?.lang), [myProfile?.lang]);
+  const [storedLang, setStoredLang] = useState(readStoredLang);
+  const profileLang = myProfile ? (myProfile.lang ?? "") : null;
+  useEffect(() => {
+    if (profileLang === null) return;
+    writeStoredLang(profileLang);
+    setStoredLang(profileLang);
+  }, [profileLang]);
+  const setLang = useCallback(
+    async (next: string) => {
+      const normalized = next.trim();
+      if (!auth.isAuthenticated) {
+        writeStoredLang(normalized);
+        setStoredLang(normalized);
+        return;
+      }
+      const current = myProfile;
+      if (!current)
+        throw new Error(
+          "A Linkit profile is required to save the language preference.",
+        );
+      setMyProfile({ ...current, lang: normalized });
+      try {
+        await saveMyProfile({
+          username: current.username,
+          intro: current.intro ?? "",
+          lang: normalized,
+          avatar_attachment_id: current.avatar_attachment_id ?? undefined,
+          theme: parseLinkitTheme(current.theme),
+        });
+      } catch (cause) {
+        setMyProfile(current);
+        throw cause;
+      }
+    },
+    [auth.isAuthenticated, myProfile, saveMyProfile],
+  );
+  const rawLang = profileLang ?? storedLang ?? "";
+  const languages = useMemo(() => parseLanguages(rawLang), [rawLang]);
   const effectiveLang = useMemo(
     () => firstSupportedLanguage(languages) ?? lang,
     [languages, lang],
@@ -753,6 +796,7 @@ export function LinkitProvider({
     () => ({
       lang: effectiveLang,
       languages,
+      setLang,
       theme,
       resolvedTheme,
       setTheme,
@@ -849,6 +893,7 @@ export function LinkitProvider({
       requestRaw,
       resolvedTheme,
       saveMyProfile,
+      setLang,
       setTheme,
       signOut,
       subscribeToEvents,
@@ -978,6 +1023,26 @@ function writeStoredTheme(theme: LinkitTheme) {
     window.localStorage.setItem(linkitThemeStorageKey, theme);
   } catch {
     // RECOVERY: The theme still applies for this session; only cross-reload continuity is lost.
+  }
+}
+
+function readStoredLang(): string | null {
+  try {
+    const value = window.localStorage.getItem(linkitLangStorageKey);
+    return value && value.trim().length > 0 ? value.trim() : null;
+  } catch {
+    // RECOVERY: Storage is unavailable (for example private browsing); fall back to the provider lang prop.
+    return null;
+  }
+}
+
+function writeStoredLang(lang: string) {
+  try {
+    const normalized = lang.trim();
+    if (normalized) window.localStorage.setItem(linkitLangStorageKey, normalized);
+    else window.localStorage.removeItem(linkitLangStorageKey);
+  } catch {
+    // RECOVERY: The language still applies for this session; only cross-reload continuity is lost.
   }
 }
 

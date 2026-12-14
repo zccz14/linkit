@@ -2,9 +2,25 @@ import { useAuthMini } from "auth-mini-react-components";
 import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
-import { CheckIcon, ChevronDownIcon, CopyIcon, KeyRoundIcon, LoaderCircleIcon, LogOutIcon, MessageCircleIcon, MonitorIcon, MoonIcon, SettingsIcon, SunIcon, UploadIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  KeyRoundIcon,
+  LanguagesIcon,
+  LoaderCircleIcon,
+  LogOutIcon,
+  MessageCircleIcon,
+  MonitorIcon,
+  MoonIcon,
+  SettingsIcon,
+  SunIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { parseLinkitTheme, useLinkit } from "./linkit-provider.js";
 import type { LinkitProfile, LinkitTheme } from "./types.js";
@@ -124,7 +140,9 @@ export function LinkitMyInfo() {
   const auth = useAuthMini();
   const {
     lang,
+    languages,
     myProfile: profile,
+    setLang,
     setTheme,
     myProfileError,
     myProfileLoading: loading,
@@ -142,6 +160,7 @@ export function LinkitMyInfo() {
   const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<Editor>(emptyEditor);
   const [saving, setSaving] = useState(false);
+  const [savingLang, setSavingLang] = useState(false);
   const [savingTheme, setSavingTheme] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +169,7 @@ export function LinkitMyInfo() {
   const titleId = useId();
   const descriptionId = useId();
   const uid = profile?.user_id ?? userId;
+  const selectedLang = firstLanguageTag(auth.isAuthenticated ? (profile?.lang ?? "") : (languages[0] ?? ""));
 
   useEffect(() => {
     if (!auth.isAuthenticated) {
@@ -246,6 +266,20 @@ export function LinkitMyInfo() {
     }
   }
 
+  async function changeLanguage(next: string) {
+    if (next === selectedLang) return;
+    setError(null);
+    setNotice(null);
+    setSavingLang(true);
+    try {
+      await setLang(next);
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setSavingLang(false);
+    }
+  }
+
   async function cycleTheme() {
     setError(null);
     setNotice(null);
@@ -259,9 +293,12 @@ export function LinkitMyInfo() {
     }
   }
 
-  if (!auth.isReady) return <span aria-live="polite" className="linkit-my-info">{labels.checking}</span>;
+  if (!auth.isReady) return <span aria-live="polite" className="linkit-my-info linkit-my-info--checking">{labels.checking}</span>;
   if (!auth.isAuthenticated) {
-    return <ButtonPrimitive className="linkit-my-info" type="button" onClick={auth.signIn}>{labels.signIn}</ButtonPrimitive>;
+    return <div className="linkit-my-info">
+      <LanguageButton disabled={savingLang} labels={labels} onChange={(next) => void changeLanguage(next)} value={selectedLang} />
+      <ButtonPrimitive className="linkit-my-info__sign-in" type="button" onClick={auth.signIn}>{labels.signIn}</ButtonPrimitive>
+    </div>;
   }
 
   const username = profile?.username?.trim() || labels.account;
@@ -270,6 +307,7 @@ export function LinkitMyInfo() {
   const unreadLabel = unreadMessageCount > 99 ? "99+" : String(unreadMessageCount);
   const inboxLabel = unreadMessageCount > 0 ? `${labels.inbox} (${unreadLabel} ${labels.unreadMessages})` : labels.inbox;
   return <div className="linkit-my-info">
+    <LanguageButton disabled={!profile || savingLang} labels={labels} onChange={(next) => void changeLanguage(next)} value={selectedLang} />
     <ThemeButton disabled={!profile || savingTheme} labels={labels} onCycle={() => void cycleTheme()} theme={theme} />
     <ButtonPrimitive aria-label={inboxLabel} className="linkit-my-info__inbox" type="button" onClick={openLinkitInbox}>
       <MessageCircleIcon aria-hidden="true" />
@@ -281,57 +319,82 @@ export function LinkitMyInfo() {
         <span className="linkit-my-info__name">{username}</span>
       </DialogPrimitive.Trigger>
       <DialogPrimitive.Portal>
-      <DialogPrimitive.Backdrop className="linkit-my-info__backdrop" />
-      <DialogPrimitive.Popup aria-describedby={descriptionId} aria-labelledby={titleId} className="linkit-my-info__dialog">
-        <header className="linkit-my-info__dialog-header">
-          <div>
-            <DialogPrimitive.Title id={titleId}>{labels.account}</DialogPrimitive.Title>
-            <DialogPrimitive.Description id={descriptionId}>{labels.profileDescription}</DialogPrimitive.Description>
-          </div>
-          <DialogPrimitive.Close render={<ButtonPrimitive aria-label={labels.close} className="linkit-my-info__icon-button" type="button" />}>
-            <XIcon />
-          </DialogPrimitive.Close>
-        </header>
-        {loading ? <LoadingSkeleton labels={labels} /> : null}
-        {!loading && !profile ? <Alert>{labels.profileUnavailable}</Alert> : null}
-        {error || myProfileError || auth.error ? <Alert variant="destructive">{error ?? myProfileError ?? auth.error?.message}</Alert> : null}
-        {notice ? <Alert variant="success"><CheckIcon />{notice}</Alert> : null}
-        <form aria-busy={saving} className="linkit-my-info__form" onSubmit={(event) => void saveProfile(event)}>
-          <section aria-labelledby={`${titleId}-profile`} className="linkit-my-info__section">
-            <h3 id={`${titleId}-profile`}>{labels.profile}</h3>
-            <div className="linkit-my-info__field-group">
-              <div className="linkit-my-info__field">
-                <span className="linkit-my-info__field-label">{labels.avatar}</span>
-                <div className="linkit-my-info__avatar-row">
-                  <HeaderAvatar profile={avatarProfile} label={username} size="lg" />
-                  <input accept="image/*" className="linkit-my-info__visually-hidden" ref={fileRef} type="file" onChange={(event) => void chooseAvatar(event)} />
-                  <ButtonPrimitive className="linkit-my-info__button linkit-my-info__button--outline" type="button" onClick={() => fileRef.current?.click()}>
-                    <UploadIcon data-icon="inline-start" />{labels.uploadAvatar}
+        <DialogPrimitive.Backdrop className="linkit-my-info__backdrop" />
+        <DialogPrimitive.Popup aria-describedby={descriptionId} aria-labelledby={titleId} className="linkit-my-info__dialog">
+          <header className="linkit-my-info__dialog-header">
+            <div className="linkit-my-info__dialog-heading">
+              <DialogPrimitive.Title id={titleId}>{labels.account}</DialogPrimitive.Title>
+              <DialogPrimitive.Description id={descriptionId}>{labels.profileDescription}</DialogPrimitive.Description>
+            </div>
+            <DialogPrimitive.Close render={<ButtonPrimitive aria-label={labels.close} className="linkit-my-info__icon-button" type="button" />}>
+              <XIcon />
+            </DialogPrimitive.Close>
+          </header>
+          <form aria-busy={saving} className="linkit-my-info__form" onSubmit={(event) => void saveProfile(event)}>
+            <div className="linkit-my-info__body">
+              {loading && !profile ? <LoadingSkeleton labels={labels} /> : null}
+              {!loading && !profile ? <Alert>{labels.profileUnavailable}</Alert> : null}
+              {error || myProfileError || auth.error ? <Alert variant="destructive">{error ?? myProfileError ?? auth.error?.message}</Alert> : null}
+              {notice ? <Alert variant="success"><CheckIcon />{notice}</Alert> : null}
+              <section aria-labelledby={`${titleId}-profile`} className="linkit-my-info__section">
+                <h3 id={`${titleId}-profile`}>{labels.profile}</h3>
+                <div className="linkit-my-info__identity-row">
+                  <div className="linkit-my-info__avatar-control">
+                    <HeaderAvatar profile={avatarProfile} label={username} size="lg" />
+                    <input accept="image/*" aria-label={labels.avatar} className="linkit-my-info__visually-hidden" ref={fileRef} type="file" onChange={(event) => void chooseAvatar(event)} />
+                  </div>
+                  <div className="linkit-my-info__field linkit-my-info__username-field">
+                    <div className="linkit-my-info__field-header">
+                      <label htmlFor={`${titleId}-username`}>{labels.username}</label>
+                      <ButtonPrimitive className="linkit-my-info__button linkit-my-info__button--outline linkit-my-info__button--compact" type="button" onClick={() => fileRef.current?.click()}>
+                        <UploadIcon data-icon="inline-start" />{labels.uploadAvatar}
+                      </ButtonPrimitive>
+                    </div>
+                    <input autoComplete="username" id={`${titleId}-username`} maxLength={80} required value={editor.username} onChange={(event) => setEditor((current) => ({ ...current, username: event.target.value }))} />
+                  </div>
+                </div>
+                <label className="linkit-my-info__field" htmlFor={`${titleId}-intro`}>
+                  <span>{labels.intro}</span>
+                  <textarea id={`${titleId}-intro`} maxLength={280} rows={2} value={editor.intro} onChange={(event) => setEditor((current) => ({ ...current, intro: event.target.value }))} />
+                </label>
+                <div className="linkit-my-info__prefs-grid">
+                  <LanguageSelect autoLabel={labels.languageAuto} id={`${titleId}-language`} label={labels.language} onChange={(next) => setEditor((current) => ({ ...current, lang: next }))} value={editor.lang} />
+                  <ThemeSelect id={`${titleId}-theme`} label={labels.theme} onChange={(next) => setEditor((current) => ({ ...current, theme: next }))} options={{ system: labels.themeSystem, dark: labels.themeDark, light: labels.themeLight }} value={editor.theme} />
+                </div>
+              </section>
+              <SeparatorPrimitive className="linkit-my-info__separator" />
+              <section aria-labelledby={`${titleId}-security`} className="linkit-my-info__section">
+                <div className="linkit-my-info__section-header">
+                  <h3 id={`${titleId}-security`}>{labels.security}</h3>
+                  <p>{labels.securityDescription}</p>
+                </div>
+                <div className="linkit-my-info__uid">
+                  <span>{labels.uid}</span>
+                  <code>{uid ?? "—"}</code>
+                  <ButtonPrimitive aria-label={labels.copyUid} className="linkit-my-info__icon-button linkit-my-info__icon-button--sm" disabled={!uid} title={labels.copyUid} type="button" onClick={() => void copyUid()}>
+                    <CopyIcon />
                   </ButtonPrimitive>
                 </div>
-              </div>
-              <label className="linkit-my-info__field" htmlFor={`${titleId}-username`}><span>{labels.username}</span><input autoComplete="username" id={`${titleId}-username`} maxLength={80} required value={editor.username} onChange={(event) => setEditor((current) => ({ ...current, username: event.target.value }))} /></label>
-              <label className="linkit-my-info__field" htmlFor={`${titleId}-intro`}><span>{labels.intro}</span><textarea id={`${titleId}-intro`} maxLength={280} rows={3} value={editor.intro} onChange={(event) => setEditor((current) => ({ ...current, intro: event.target.value }))} /></label>
-              <LanguageSelect autoLabel={labels.languageAuto} id={`${titleId}-language`} label={labels.language} onChange={(lang) => setEditor((current) => ({ ...current, lang }))} value={editor.lang} />
-              <ThemeSelect id={`${titleId}-theme`} label={labels.theme} onChange={(theme) => setEditor((current) => ({ ...current, theme }))} options={{ system: labels.themeSystem, dark: labels.themeDark, light: labels.themeLight }} value={editor.theme} />
+                <div className="linkit-my-info__security-actions">
+                  <ButtonPrimitive className="linkit-my-info__button linkit-my-info__button--outline" type="button" onClick={() => auth.openPasskeyRegistrationPage()}>
+                    <KeyRoundIcon data-icon="inline-start" />{labels.addPasskey}
+                  </ButtonPrimitive>
+                  <a className="linkit-my-info__button linkit-my-info__button--outline" href={securityUrl} rel="noreferrer" target="_blank">
+                    <SettingsIcon data-icon="inline-start" />{labels.manageSignInMethods}
+                  </a>
+                </div>
+              </section>
             </div>
-          </section>
-          <SeparatorPrimitive className="linkit-my-info__separator" />
-          <section aria-labelledby={`${titleId}-security`} className="linkit-my-info__section">
-            <h3 id={`${titleId}-security`}>{labels.security}</h3>
-            <p>{labels.securityDescription}</p>
-            <div className="linkit-my-info__uid"><span>{labels.uid}</span><code>{uid ?? "—"}</code><ButtonPrimitive aria-label={labels.copyUid} className="linkit-my-info__icon-button" disabled={!uid} title={labels.copyUid} type="button" onClick={() => void copyUid()}><CopyIcon /></ButtonPrimitive></div>
-            <div className="linkit-my-info__security-actions">
-              <ButtonPrimitive className="linkit-my-info__button linkit-my-info__button--outline" type="button" onClick={() => auth.openPasskeyRegistrationPage()}><KeyRoundIcon data-icon="inline-start" />{labels.addPasskey}</ButtonPrimitive>
-              <a className="linkit-my-info__button linkit-my-info__button--outline" href={securityUrl} rel="noreferrer" target="_blank"><SettingsIcon data-icon="inline-start" />{labels.manageSignInMethods}</a>
-            </div>
-          </section>
-          <footer className="linkit-my-info__footer">
-            <ButtonPrimitive className="linkit-my-info__button" disabled={saving || !dirty} type="submit">{saving ? <><LoaderCircleIcon className="linkit-my-info__spinner" data-icon="inline-start" />{labels.saving}</> : labels.save}</ButtonPrimitive>
-            <ButtonPrimitive className="linkit-my-info__button linkit-my-info__button--destructive" disabled={signingOut} type="button" onClick={() => void signOut()}>{signingOut ? <><LoaderCircleIcon className="linkit-my-info__spinner" data-icon="inline-start" />{labels.signingOut}</> : <><LogOutIcon data-icon="inline-start" />{labels.signOut}</>}</ButtonPrimitive>
-          </footer>
-        </form>
-      </DialogPrimitive.Popup>
+            <footer className="linkit-my-info__footer">
+              <ButtonPrimitive className="linkit-my-info__button" disabled={saving || !dirty} type="submit">
+                {saving ? <><LoaderCircleIcon className="linkit-my-info__spinner" data-icon="inline-start" />{labels.saving}</> : labels.save}
+              </ButtonPrimitive>
+              <ButtonPrimitive className="linkit-my-info__button linkit-my-info__button--destructive" disabled={signingOut} type="button" onClick={() => void signOut()}>
+                {signingOut ? <><LoaderCircleIcon className="linkit-my-info__spinner" data-icon="inline-start" />{labels.signingOut}</> : <><LogOutIcon data-icon="inline-start" />{labels.signOut}</>}
+              </ButtonPrimitive>
+            </footer>
+          </form>
+        </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   </div>;
@@ -344,11 +407,38 @@ function HeaderAvatar({ profile, label, size = "sm" }: { profile: Pick<LinkitPro
   </AvatarPrimitive.Root>;
 }
 
+function LanguageButton({ labels, value, disabled, onChange }: { labels: LinkitMyInfoLabels; value: string; disabled: boolean; onChange: (lang: string) => void }) {
+  const selected = firstLanguageTag(value);
+  const items = languageItems(labels.languageAuto, selected);
+  const activeName = items[selected] ?? labels.languageAuto;
+  const label = `${labels.language}: ${activeName}`;
+  return <MenuPrimitive.Root>
+    <MenuPrimitive.Trigger disabled={disabled} render={<ButtonPrimitive aria-label={label} className="linkit-my-info__language" title={label} type="button" />}>
+      <LanguagesIcon aria-hidden="true" />
+    </MenuPrimitive.Trigger>
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.Positioner align="end" className="linkit-my-info__menu-positioner" sideOffset={6}>
+        <MenuPrimitive.Popup className="linkit-my-info__menu-popup">
+          <MenuPrimitive.Group>
+            <MenuPrimitive.GroupLabel className="linkit-my-info__menu-label">{labels.language}</MenuPrimitive.GroupLabel>
+            <MenuPrimitive.RadioGroup onValueChange={(next) => onChange(String(next))} value={selected}>
+              {Object.entries(items).map(([option, text]) => <MenuPrimitive.RadioItem className="linkit-my-info__menu-item" closeOnClick key={option} value={option}>
+                <span>{text}</span>
+                <MenuPrimitive.RadioItemIndicator className="linkit-my-info__menu-indicator"><CheckIcon aria-hidden="true" /></MenuPrimitive.RadioItemIndicator>
+              </MenuPrimitive.RadioItem>)}
+            </MenuPrimitive.RadioGroup>
+          </MenuPrimitive.Group>
+        </MenuPrimitive.Popup>
+      </MenuPrimitive.Positioner>
+    </MenuPrimitive.Portal>
+  </MenuPrimitive.Root>;
+}
+
 function ThemeButton({ labels, theme, disabled, onCycle }: { labels: LinkitMyInfoLabels; theme: LinkitTheme; disabled: boolean; onCycle: () => void }) {
   const ActiveIcon = theme === "dark" ? MoonIcon : theme === "light" ? SunIcon : MonitorIcon;
   const name = theme === "dark" ? labels.themeDark : theme === "light" ? labels.themeLight : labels.themeSystem;
   const label = `${labels.theme}: ${name}`;
-  return <ButtonPrimitive aria-label={label} className="linkit-my-info__theme" disabled={disabled} title={label} type="button" onClick={onCycle}><ActiveIcon /></ButtonPrimitive>;
+  return <ButtonPrimitive aria-label={label} className="linkit-my-info__theme" disabled={disabled} title={label} type="button" onClick={onCycle}><ActiveIcon aria-hidden="true" /></ButtonPrimitive>;
 }
 
 function LoadingSkeleton({ labels }: { labels: LinkitMyInfoLabels }) {
@@ -361,12 +451,19 @@ function Alert({ children, variant = "default" }: { children: React.ReactNode; v
 
 const languageNames: Record<string, string> = { "zh-CN": "中文", en: "English" };
 
+function languageItems(autoLabel: string, selected: string): Record<string, string> {
+  const custom = selected && !(selected in languageNames) ? selected : "";
+  const items: Record<string, string> = { "": autoLabel, ...languageNames };
+  if (custom) items[custom] = custom;
+  return items;
+}
+
 function SelectField({ id, label, items, value, onChange }: { id: string; label: string; items: Record<string, string>; value: string; onChange: (value: string) => void }) {
   return <div className="linkit-my-info__field">
     <span id={`${id}-label`}>{label}</span>
     <SelectPrimitive.Root items={items} onValueChange={(next) => onChange(next ?? "")} value={value}>
       <SelectPrimitive.Trigger aria-labelledby={`${id}-label`} className="linkit-my-info__select" id={id}>
-        <SelectPrimitive.Value />
+        <span className="linkit-my-info__select-value"><SelectPrimitive.Value /></span>
         <SelectPrimitive.Icon className="linkit-my-info__select-icon"><ChevronDownIcon /></SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
@@ -385,10 +482,7 @@ function SelectField({ id, label, items, value, onChange }: { id: string; label:
 
 function LanguageSelect({ id, label, autoLabel, value, onChange }: { id: string; label: string; autoLabel: string; value: string; onChange: (lang: string) => void }) {
   const selected = firstLanguageTag(value);
-  const custom = selected && !(selected in languageNames) ? selected : "";
-  const items: Record<string, string> = { "": autoLabel, ...languageNames };
-  if (custom) items[custom] = custom;
-  return <SelectField id={id} items={items} label={label} onChange={onChange} value={selected} />;
+  return <SelectField id={id} items={languageItems(autoLabel, selected)} label={label} onChange={onChange} value={selected} />;
 }
 
 function ThemeSelect({ id, label, options, value, onChange }: { id: string; label: string; options: Record<LinkitTheme, string>; value: LinkitTheme; onChange: (theme: LinkitTheme) => void }) {
