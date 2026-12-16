@@ -203,6 +203,20 @@ export async function upload(sdk: AuthMiniApi, file: File) {
   });
 }
 
+export function isImageMediaType(mediaType: string) {
+  return mediaType.startsWith("image/");
+}
+
+export function triggerBlobDownload(url: string, fileName: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export async function attachmentObjectUrl(
   sdk: AuthMiniApi,
   id: string,

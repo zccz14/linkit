@@ -32,6 +32,7 @@ import {
   ChevronLeftIcon,
   CpuIcon,
   DatabaseIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   FileIcon,
   HardDriveIcon,
@@ -164,6 +165,8 @@ import {
   api,
   attachmentObjectUrl,
   avatarObjectUrl,
+  isImageMediaType,
+  triggerBlobDownload,
   openPagePath,
   publicApi,
   upload,
@@ -1941,7 +1944,7 @@ function MessageRow({
               {message.attachments.map((attachment) => (
                 <AttachmentView
                   actAs={actAs}
-                  key={attachment.id}
+                  key={`${attachment.id}:${actAs ?? ""}`}
                   attachment={attachment}
                   sdk={sdk}
                 />
@@ -1963,9 +1966,27 @@ function AttachmentView({
   attachment: Attachment;
   sdk: AuthMiniApi;
 }) {
+  if (!isImageMediaType(attachment.media_type))
+    return (
+      <FileAttachmentView actAs={actAs} attachment={attachment} sdk={sdk} />
+    );
+  return (
+    <ImageAttachmentView actAs={actAs} attachment={attachment} sdk={sdk} />
+  );
+}
+
+function ImageAttachmentView({
+  actAs,
+  attachment,
+  sdk,
+}: {
+  actAs?: string;
+  attachment: Attachment;
+  sdk: AuthMiniApi;
+}) {
   const { t } = useI18n();
   const [url, setUrl] = useState("");
-  const image = attachment.media_type.startsWith("image/");
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
     let objectUrl = "";
@@ -1975,33 +1996,117 @@ function AttachmentView({
         if (active) setUrl(next);
         else URL.revokeObjectURL(next);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setFailed(true);
+      });
     return () => {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [attachment.id, sdk, actAs]);
-  if (image && url)
-    return <ImagePreview src={url} name={attachment.file_name} />;
+  if (url) return <ImagePreview src={url} name={attachment.file_name} />;
   return (
-    <MessageAttachment size="sm" state={url ? "done" : "processing"}>
-      <AttachmentMedia variant={image ? "image" : "icon"}>
-        {image ? <ImageIcon /> : <FileIcon />}
+    <MessageAttachment size="sm" state={failed ? "error" : "processing"}>
+      <AttachmentMedia variant="image">
+        <ImageIcon />
       </AttachmentMedia>
       <AttachmentContent>
         <AttachmentTitle>{attachment.file_name}</AttachmentTitle>
         <AttachmentDescription>
-          {url
-            ? byteSize(attachment.byte_size)
+          {failed
+            ? t("attachment.downloadFailed")
             : t("attachment.loading", { name: attachment.file_name })}
         </AttachmentDescription>
       </AttachmentContent>
-      {url ? (
-        <AttachmentTrigger
-          aria-label={attachment.file_name}
-          render={<a href={url} download={attachment.file_name} />}
-        />
-      ) : null}
+    </MessageAttachment>
+  );
+}
+
+function FileAttachmentView({
+  actAs,
+  attachment,
+  sdk,
+}: {
+  actAs?: string;
+  attachment: Attachment;
+  sdk: AuthMiniApi;
+}) {
+  const { t } = useI18n();
+  const [downloading, setDownloading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const objectUrlRef = useRef("");
+  const generationRef = useRef(0);
+
+  useEffect(() => {
+    generationRef.current += 1;
+    return () => {
+      generationRef.current += 1;
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = "";
+      }
+    };
+  }, [attachment.id, sdk, actAs]);
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    if (objectUrlRef.current) {
+      triggerBlobDownload(objectUrlRef.current, attachment.file_name);
+      return;
+    }
+    const generation = generationRef.current;
+    setDownloading(true);
+    setFailed(false);
+    try {
+      const next = await attachmentObjectUrl(sdk, attachment.id, actAs);
+      if (generationRef.current !== generation) {
+        URL.revokeObjectURL(next);
+        return;
+      }
+      objectUrlRef.current = next;
+      triggerBlobDownload(next, attachment.file_name);
+    } catch (error) {
+      if (generationRef.current === generation) {
+        setFailed(true);
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t("attachment.downloadFailed"),
+        );
+      }
+    } finally {
+      if (generationRef.current === generation) setDownloading(false);
+    }
+  };
+
+  const state = downloading ? "processing" : failed ? "error" : "done";
+  const description = downloading
+    ? t("attachment.downloading")
+    : failed
+      ? t("attachment.downloadFailed")
+      : byteSize(attachment.byte_size);
+
+  return (
+    <MessageAttachment size="sm" state={state}>
+      <AttachmentMedia variant="icon">
+        <FileIcon />
+      </AttachmentMedia>
+      <AttachmentContent>
+        <AttachmentTitle>{attachment.file_name}</AttachmentTitle>
+        <AttachmentDescription>{description}</AttachmentDescription>
+      </AttachmentContent>
+      <DownloadIcon
+        aria-hidden="true"
+        className="mr-1.5 size-3.5 shrink-0 text-muted-foreground"
+      />
+      <AttachmentTrigger
+        aria-label={t("attachment.downloadAction", {
+          name: attachment.file_name,
+        })}
+        className="cursor-pointer disabled:cursor-wait"
+        disabled={downloading}
+        onClick={() => void handleDownload()}
+      />
     </MessageAttachment>
   );
 }

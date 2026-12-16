@@ -202,6 +202,129 @@ describe("LinkitEmbeddedConversation", () => {
       }),
     );
   });
+
+  it("does not download non-image attachments on conversation open and downloads on click", async () => {
+    const createObjectURL = vi.fn(() => "blob:mock-report");
+    const revokeObjectURL = vi.fn();
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    try {
+      const pdfAttachment = {
+        id: "attachment-pdf",
+        file_name: "report.pdf",
+        media_type: "application/pdf",
+        byte_size: 4096,
+        created_at: 1,
+      };
+      linkit.listMessages.mockResolvedValue({
+        messages: [
+          {
+            ...firstMessage,
+            attachments: [pdfAttachment],
+          },
+        ],
+        older_cursor: "0:1",
+      });
+
+      const { unmount } = render(
+        <LinkitEmbeddedConversation conversationId="conversation-1" />,
+      );
+
+      const button = await screen.findByRole("button", {
+        name: "Download attachment: report.pdf",
+      });
+      expect(linkit.downloadAttachment).not.toHaveBeenCalled();
+
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(linkit.downloadAttachment).toHaveBeenCalledWith(
+          "attachment-pdf",
+        ),
+      );
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+
+      // Clicking again reuses the cached blob URL without hitting the network again.
+      fireEvent.click(button);
+      expect(linkit.downloadAttachment).toHaveBeenCalledTimes(1);
+      expect(anchorClick).toHaveBeenCalledTimes(2);
+
+      unmount();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-report");
+    } finally {
+      anchorClick.mockRestore();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
+
+  it("allows retrying a failed attachment download on click", async () => {
+    const createObjectURL = vi.fn(() => "blob:mock-retry");
+    const revokeObjectURL = vi.fn();
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    try {
+      linkit.listMessages.mockResolvedValue({
+        messages: [
+          {
+            ...firstMessage,
+            attachments: [
+              {
+                id: "attachment-zip",
+                file_name: "archive.zip",
+                media_type: "application/zip",
+                byte_size: 2048,
+                created_at: 1,
+              },
+            ],
+          },
+        ],
+        older_cursor: "0:1",
+      });
+      linkit.downloadAttachment
+        .mockRejectedValueOnce(new Error("network error"))
+        .mockResolvedValueOnce(new Blob(["zip"]));
+
+      const { unmount } = render(
+        <LinkitEmbeddedConversation conversationId="conversation-1" />,
+      );
+
+      const button = await screen.findByRole("button", {
+        name: "Download attachment: archive.zip",
+      });
+      expect(linkit.downloadAttachment).not.toHaveBeenCalled();
+
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(button).toHaveAttribute("data-failed", "true"),
+      );
+      expect(anchorClick).not.toHaveBeenCalled();
+
+      fireEvent.click(button);
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
+      expect(linkit.downloadAttachment).toHaveBeenCalledTimes(2);
+      expect(button).not.toHaveAttribute("data-failed");
+
+      unmount();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-retry");
+    } finally {
+      anchorClick.mockRestore();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
 });
 
 it("renders an authorized direct conversation by its counterpart identity", async () => {
