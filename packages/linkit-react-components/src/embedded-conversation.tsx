@@ -538,6 +538,16 @@ function MessageBubble({
   );
 }
 
+function triggerAttachmentDownload(url: string, fileName: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 function AttachmentLink({
   attachment,
   labels,
@@ -547,46 +557,72 @@ function AttachmentLink({
   labels: LinkitEmbeddedConversationLabels;
   linkit: ReturnType<typeof useLinkit>;
 }) {
-  const [url, setUrl] = useState("");
+  const [downloading, setDownloading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const objectUrlRef = useRef("");
+  const generationRef = useRef(0);
+
   useEffect(() => {
-    let active = true;
-    let objectUrl = "";
-    void linkit
-      .downloadAttachment(attachment.id)
-      .then((blob) => {
-        objectUrl = URL.createObjectURL(blob);
-        if (active) setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+    generationRef.current += 1;
+    setDownloading(false);
+    setFailed(false);
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = "";
+    }
     return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      generationRef.current += 1;
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = "";
+      }
     };
   }, [attachment.id, linkit]);
-  if (failed)
-    return (
-      <span className="linkit-embedded-conversation__attachment">
-        {attachment.file_name}
-      </span>
-    );
-  if (!url)
-    return (
-      <span className="linkit-embedded-conversation__attachment">
-        {attachment.file_name}
-      </span>
-    );
+
+  const download = async () => {
+    if (downloading) return;
+    if (objectUrlRef.current) {
+      triggerAttachmentDownload(objectUrlRef.current, attachment.file_name);
+      return;
+    }
+    const generation = generationRef.current;
+    setDownloading(true);
+    setFailed(false);
+    try {
+      const blob = await linkit.downloadAttachment(attachment.id);
+      const next = URL.createObjectURL(blob);
+      if (generationRef.current !== generation) {
+        URL.revokeObjectURL(next);
+        return;
+      }
+      objectUrlRef.current = next;
+      triggerAttachmentDownload(next, attachment.file_name);
+    } catch {
+      if (generationRef.current === generation) setFailed(true);
+    } finally {
+      if (generationRef.current === generation) setDownloading(false);
+    }
+  };
+
   return (
-    <a
+    <button
+      type="button"
       className="linkit-embedded-conversation__attachment"
-      href={url}
-      download={attachment.file_name}
+      disabled={downloading}
+      aria-busy={downloading}
+      data-failed={failed ? "true" : undefined}
+      onClick={() => void download()}
     >
-      <FileText aria-hidden="true" />
+      {downloading ? (
+        <LoaderCircle
+          className="linkit-embedded-conversation__spinner"
+          aria-hidden="true"
+        />
+      ) : (
+        <FileText aria-hidden="true" />
+      )}
       {labels.attachmentDownload}: {attachment.file_name}
-    </a>
+    </button>
   );
 }
 

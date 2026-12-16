@@ -315,9 +315,20 @@
   font-size: 0.8rem;
   overflow-wrap: anywhere;
 }
-a.linkit-embedded-conversation__attachment {
+a.linkit-embedded-conversation__attachment,
+button.linkit-embedded-conversation__attachment {
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
   text-decoration: underline;
   text-underline-offset: 0.15em;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+button.linkit-embedded-conversation__attachment:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 .linkit-embedded-conversation__load-older,
 .linkit-embedded-conversation__new-messages {
